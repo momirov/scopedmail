@@ -25,6 +25,6 @@ scopedmail has no stable release yet. Fixes land on the `main` branch only.
 - An action the policy denies that still reaches the server.
 - An action that changes mail or sends it with no record in the audit log.
 - A path outside `files_dir` that scopedmail reads or writes for the agent.
-- An agent that runs a program of its choice as the service user, or reads the config or credentials, in the separate-user setup that the README describes.
+- An agent that runs a program of its choice as the service user, or reads the config or credentials, in the [separate-user setup](docs/separate-user.md).
 
-An agent that runs as the same OS user as scopedmail is out of scope. The README's threat model explains why.
+An agent that runs as the same OS user as scopedmail is out of scope. The [README's threat model](README.md#threat-model) explains why.

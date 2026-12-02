@@ -5,7 +5,7 @@ scopedmail is a CLI that AI agents call to work with an IMAP mailbox (Gmail firs
 ## Threat model
 
 - **In scope.** An agent that is buggy, over-eager, or prompt-injected by email content tries to read or change mail outside the allowed labels. scopedmail denies it and records the attempt.
-- **Out of scope.** An agent with shell access as the same OS user can read the config and the credential source. For a hard boundary, run scopedmail as a separate OS user (sudo rule or a small wrapper) so the agent can execute it but cannot read its config or credentials, and cannot open the audit log file. `audit tail` shows the agent its own account's records. The README documents this setup.
+- **Out of scope.** An agent with shell access as the same OS user can read the config and the credential source. For a hard boundary, run scopedmail as a separate OS user (sudo rule or a small wrapper) so the agent can execute it but cannot read its config or credentials, and cannot open the audit log file. `audit tail` shows the agent its own account's records. [separate-user.md](separate-user.md) documents this setup.
 - **What makes the separate-user setup hold.** Three properties close the ways an agent could steer the service user.
   - *The config cannot be replaced.* An agent-chosen config could run any `password_cmd` as the service user. `--config` and `--account` may each appear once and may not be empty, so a wrapper or sudoers rule that pins `--config` cannot be overridden by a second one. `--config` also beats `$SCOPEDMAIL_CONFIG` and `$XDG_CONFIG_HOME`, which scopedmail ignores when the flag is given. The wrapper still passes `--`, so the agent cannot add a global flag at all.
   - *File paths are confined.* `append --file`, `attachment --out`, and the `send` file flags take paths from the agent, and the service user opens them. Without a limit, an agent could mail the service user's `~/.ssh/id_rsa` to an allowed recipient or create files anywhere it can write. Every such path must resolve inside the account's `files_dir`, and unset means every file flag is refused. `internal/agentfs` enforces it.
@@ -73,7 +73,7 @@ Rules:
 - `flag` refuses `\Deleted`, `\Recent`, and any other backslash flag. It accepts `seen`, `flagged`, `answered`, `draft`, and keywords of `[A-Za-z0-9$_.-]`. Only `delete` removes mail.
 - Gmail can map a keyword to a label, so `flag` or `append --flags` with a keyword could create or remove a label outside the allowlist. `CheckKeywords` denies any keyword unless the spec sets `AllowKeywords` (`allow_keywords` in config). The gate passes the keywords of an attempt to it before it connects, for both adding and removing.
 
-Gmail label semantics fall out of plain IMAP. COPY into a label mailbox adds the label. Expunging from a label mailbox removes only that label. The README documents this.
+Gmail label semantics fall out of plain IMAP. COPY into a label mailbox adds the label. Expunging from a label mailbox removes only that label. [reference.md](reference.md#gmail-label-semantics) documents this.
 
 ### Gate (`internal/gate`): the single choke point
 
@@ -95,7 +95,7 @@ The session selects mailboxes read-only (EXAMINE) for read actions. Reading a me
 - A relative path is relative to `files_dir`. An absolute path must lie lexically inside it, under its configured name or its symlink-resolved name, and `Rel` turns it into a relative name.
 - That name goes to `os.Root`. Root resolves it component by component without following a symlink out of the directory, so a `..` climb, a symlinked directory, a symlink to an outside file, and a symlink swapped mid-run all fail inside the open. The check and the open are one system call sequence, so no gap exists between them. `Rel` and `Check` only choose a name and give an early denial. They are not the boundary.
 - `os.Root` exports no sentinel for an escape, so `escaped` matches the text `path escapes from parent` and maps it to `*Denied`. An error it misses is still an error, and the open still failed.
-- `Open` opens with `O_NONBLOCK`, so a FIFO cannot block it, and then checks the open handle with `fstat`. The handle must be a regular file with exactly one link. A stat of the name before the open would leave a window in which a FIFO could be swapped in. A hard link to a file outside passes every `os.Root` check, because it is the outside file under an inside name, so the link count is the only signal. It is a `*Denied`. Windows reports no link count, so the check is skipped there. The README tells operators to keep `files_dir` on a file system without the service user's secrets, or to rely on `fs.protected_hardlinks=1`.
+- `Open` opens with `O_NONBLOCK`, so a FIFO cannot block it, and then checks the open handle with `fstat`. The handle must be a regular file with exactly one link. A stat of the name before the open would leave a window in which a FIFO could be swapped in. A hard link to a file outside passes every `os.Root` check, because it is the outside file under an inside name, so the link count is the only signal. It is a `*Denied`. Windows reports no link count, so the check is skipped there. [reference.md](reference.md#file-paths) tells operators to keep `files_dir` on a file system without the service user's secrets, or to rely on `fs.protected_hardlinks=1`.
 - `Create` never replaces. An existing file or a symlink at the name gives `file exists`.
 - `config.Load` rejects a `files_dir` that is not absolute, or that holds the config file or the audit log, directly or through a symlink.
 
@@ -139,7 +139,7 @@ type Record struct {
 - An exclusive `flock` covers reading the last record and appending the next one, so concurrent agent processes keep the chain linear. This is unix-only behind a build tag (darwin, linux, and the BSDs). Elsewhere, including Windows, the lock is a no-op, documented as a caveat.
 - Opening the log takes the lock once and parses the last line. A log that ends in a partial or unreadable record is refused, so nothing is appended to a broken chain.
 - `scopedmail audit verify` recomputes the chain, reports the first broken seq, and on success prints `{"ok":true,"records":N,"head":HASH,"unfinished":[SEQ...]}`. An outcome must name an earlier unfinished intent of the same account and action, or the chain is broken at the outcome. `unfinished` lists the intents that no outcome closed. A crash leaves one, so verification still passes, and the operator checks the server for that action. `scopedmail audit tail [-n N]` (default 10) verifies the whole chain, then prints the last N records of the selected account. Accounts can share a log, and an agent behind a wrapper pinned to one account must not read another's records. `verify` covers every account and prints only totals.
-- A hash chain cannot detect records removed from the end. The README tells operators to pin `head` somewhere the agent cannot write.
+- A hash chain cannot detect records removed from the end. [reference.md](reference.md#pin-the-head-hash) tells operators to pin `head` somewhere the agent cannot write.
 - File mode is 0600, and a group- or world-writable log is refused.
 
 ### Config (`internal/config`), the TOML boundary
@@ -218,3 +218,20 @@ Write commands print `{"ok":true,"count":N}` from one struct, plus `dest_uids` f
 - Write-ahead: the test binary doubles as an rlimit wrapper. It sets `RLIMIT_FSIZE` and execs the real binary, so a test can run `send` the way an agent that set `ulimit -f` would, and check that nothing reaches the SMTP sink. Another test kills a `send` stuck on an SMTP server that never answers, and checks that `audit verify` reports the intent as unfinished. Gate tests append to a closed log and check that no write reaches IMAP or SMTP.
 - Credential commands: a hostile `cat` first on `PATH` must not run, and a `password_cmd` that dumps its environment must see only the fixed `PATH` and `HOME`.
 - End to end: `internal/testserver` starts `github.com/emersion/go-imap/v2/imapserver/imapmemserver` in-process on TLS with a generated CA. The binary trusts it through `tls_ca_file`, which is a documented feature for private CAs rather than a test-only hook. Build the real binary and run the commands against seeded mailboxes. `scripts/memserver` starts the same server, an SMTP sink, and a config with `files_dir` for manual runs. The sink in `internal/testserver` records each delivery's envelope and data. Assert allowed reads work, denied mailboxes return exit 3, LIST hides disallowed names, and the audit log contains a verifiable record for each attempt.
+
+### Guarantees and the tests that hold them
+
+`go test -race ./...` runs every test below, and CI runs it on Linux and macOS for each pull request. The end-to-end tests build the binary and run it against an in-memory TLS IMAP server and SMTP sink.
+
+| Guarantee | Tests |
+| --- | --- |
+| Default deny, read-only default actions, and `[Gmail]/All Mail` denied unless named exactly | `internal/policy/policy_test.go` |
+| `send` is off by default, and every recipient must match `send_to` | `internal/policy/policy_test.go`, `internal/cli/send_e2e_test.go` |
+| A denied command makes no IMAP call and is audited | `internal/cli/e2e_test.go`, `internal/cli/send_e2e_test.go` |
+| File paths cannot leave `files_dir` through `..`, symlinks, hard links, or FIFOs | `internal/agentfs/agentfs_test.go`, `internal/agentfs/links_unix_test.go`, `internal/cli/files_e2e_test.go` |
+| A write that cannot be recorded never reaches the server | `internal/gate/writeahead_test.go` |
+| Edited, deleted, or reordered audit records are detected | `internal/audit/audit_test.go` |
+| The audit log never holds credentials or message bodies | `internal/cli/e2e_test.go` |
+| Credential commands run with a fixed environment | `internal/cli/credcmd_e2e_test.go` |
+
+Real Gmail has had only light manual testing. See [Known limitations](../README.md#known-limitations).

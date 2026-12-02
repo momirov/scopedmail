@@ -52,7 +52,7 @@ The reply had one line of new text above four quoted lines, and `read` returned 
 
 ## The limits
 
-scopedmail is a policy enforced by a program, and the program runs somewhere. If your agent has a shell as your own OS user, it can read the config, run the password command itself, and rewrite the log. For a real boundary, run scopedmail as a separate OS user that the agent can call through `sudo` but cannot read. The README walks through that setup, including a wrapper that pins the config. scopedmail also rejects a repeated `--config`, so the agent cannot swap in its own.
+scopedmail is a policy enforced by a program, and the program runs somewhere. If your agent has a shell as your own OS user, it can read the config, run the password command itself, and rewrite the log. For a real boundary, run scopedmail as a separate OS user that the agent can call through `sudo` but cannot read. [separate-user.md](separate-user.md) walks through that setup, including a wrapper that pins the config. scopedmail also rejects a repeated `--config`, so the agent cannot swap in its own.
 
 `send_to` limits who gets mail, not what it says. An agent that can read a message can quote it to an allowed address.
 
@@ -68,6 +68,6 @@ The test suite runs against an in-memory IMAP server and an in-memory SMTP sink,
 go install github.com/momirov/scopedmail/cmd/scopedmail@latest
 ```
 
-The README covers the Gmail setup, every config key, and every command with real output. It also has a snippet to paste into your agent's `CLAUDE.md` or `AGENTS.md`.
+The [README](../README.md) covers the Gmail setup, and [reference.md](reference.md) covers every config key and every command with real output. The README also has a snippet to paste into your agent's `CLAUDE.md` or `AGENTS.md`.
 
 I would like to hear where it breaks. Bug reports about real Gmail behavior help the most, as do reports from other IMAP servers and agent setups. The code is at <https://github.com/momirov/scopedmail>, and pull requests are welcome.
